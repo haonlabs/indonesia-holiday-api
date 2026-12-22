@@ -14,7 +14,7 @@ export function parseGoogleHolidayCalendar(ics: string, year: number): CalendarH
 }
 
 export function compareHolidayDates(scraped: CalendarHoliday[], calendar: CalendarHoliday[]) {
-  const key = (holiday: CalendarHoliday) => `${holiday.date}:${holiday.type}`;
+  const key = (holiday: CalendarHoliday) => `${holiday.date}:${holiday.type}:${holiday.name}`;
   const scrapedKeys = new Set(scraped.map(key));
   const calendarKeys = new Set(calendar.map(key));
   return {

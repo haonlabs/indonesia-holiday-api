@@ -1,4 +1,6 @@
 import { HolidayType } from "@prisma/client";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { env } from "../config/env";
@@ -21,6 +23,13 @@ export type ScrapeResult = {
   upsertedCount: number;
   holidays: ScrapedHoliday[];
 };
+
+function readSkb(year: number): ScrapedHoliday[] | undefined {
+  const file = join(__dirname, "../data/skb", `${year}.json`);
+  if (!existsSync(file)) return undefined;
+  const holidays = JSON.parse(readFileSync(file, "utf8")) as ScrapedHoliday[];
+  return holidays;
+}
 
 async function reconcileGoogleCalendar(year: number, holidays: ScrapedHoliday[]): Promise<ScrapedHoliday[]> {
   const url = "https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics";
@@ -744,7 +753,6 @@ async function getStructuredProviderResult(
 
 function buildStructuredProviderUrls(year: number): string[] {
   return [
-    `https://libur.deno.dev/api?year=${year}`,
     `https://date.nager.at/api/v3/PublicHolidays/${year}/ID`,
   ];
 }
@@ -925,7 +933,6 @@ async function upsertHolidays(
   let count = 0;
 
   for (const holiday of holidays) {
-    await prisma.holiday.deleteMany({ where: { date: toUtcDate(holiday.date), type: { not: holiday.type } } });
     await prisma.holiday.upsert({
       where: {
         holiday_date_type_unique: {
@@ -951,6 +958,28 @@ async function upsertHolidays(
 }
 
 async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<ScrapeResult> {
+  const skbHolidays = readSkb(year);
+  if (skbHolidays) {
+    void scrapeFromSources(year)
+      .then((scraped) => logDifferences(year, "scrape", skbHolidays, scraped.holidays))
+      .catch((error) => logger.warn({ year, error }, "Scrape unavailable; using SKB data"));
+    const calendar = await fetchGoogleCalendar(year);
+    if (calendar.length) logDifferences(year, "Google Calendar", skbHolidays, calendar);
+    const existing = persist ? await prisma.holiday.findMany({ where: { year } }) : [];
+    const skbDates = new Set(skbHolidays.map((h) => h.date));
+    const stale = existing.filter((h) => !skbDates.has(h.date.toISOString().slice(0, 10)));
+    const wrongTypes = existing.filter((h) => skbDates.has(h.date.toISOString().slice(0, 10)) && !skbHolidays.some((s) => s.date === h.date.toISOString().slice(0, 10) && s.type === h.type));
+    if (stale.length) logger.warn({ year, datesNotInSkb: stale }, "Existing database holidays are absent from SKB and were retained");
+    if (wrongTypes.length) logger.warn({ year, correctedTypes: wrongTypes }, "Existing database holiday types conflict with SKB and will be corrected");
+    if (persist) {
+      for (const holiday of skbHolidays) {
+        await prisma.holiday.deleteMany({ where: { date: toUtcDate(holiday.date), type: { not: holiday.type } } });
+      }
+    }
+    const upsertedCount = persist ? await upsertHolidays(skbHolidays, year) : 0;
+    return { year, sourceUrl: `src/data/skb/${year}.json`, scrapedCount: skbHolidays.length, upsertedCount, holidays: skbHolidays };
+  }
+  logger.warn({ year }, "No SKB file found; using scrape and Google Calendar fallback");
   const structuredResult = await getStructuredProviderData(year);
   if (structuredResult) {
     const reconciled = await reconcileGoogleCalendar(year, structuredResult.holidays);
@@ -1024,6 +1053,20 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
     upsertedCount,
     holidays: reconciled,
   };
+}
+
+async function scrapeFromSources(year: number): Promise<{ holidays: ScrapedHoliday[] }> {
+  const structured = await getStructuredProviderData(year);
+  if (structured) return structured;
+  const document = await getSourceDocument(year);
+  const holidays = parseHolidayHtml(document.html, year);
+  if (!holidays.length) throw new HttpError(422, "No holidays could be parsed", { sourceUrl: document.url });
+  return { holidays };
+}
+
+function logDifferences(year: number, source: string, skb: ScrapedHoliday[], comparison: ScrapedHoliday[]) {
+  const { missing, extra } = compareHolidayDates(skb, comparison);
+  if (missing.length || extra.length) logger.warn({ year, source, missingFromSource: missing, extraInSource: extra }, "Holiday dates differ from SKB");
 }
 
 export async function scrapeHolidays(year: number, persist = true): Promise<ScrapeResult> {
