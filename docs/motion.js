@@ -6,6 +6,14 @@ menu.addEventListener('click', () => {
   menu.setAttribute('aria-label', expanded ? 'Open navigation' : 'Close navigation');
   nav.classList.toggle('open', !expanded);
 });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    nav.classList.remove('open');
+    menu.setAttribute('aria-expanded', 'false');
+    menu.setAttribute('aria-label', 'Open navigation');
+    menu.focus();
+  }
+});
 nav.addEventListener('click', event => {
   if (event.target.closest('a')) {
     nav.classList.remove('open');
@@ -25,6 +33,41 @@ document.querySelectorAll('[data-copy]').forEach(button => button.addEventListen
 }));
 
 const base = 'https://indonesia-holiday-api.onrender.com';
+let liveRequest = 0;
+async function updateLive(server) {
+  const sequence = ++liveRequest;
+  const status = document.getElementById('api-status');
+  status.classList.remove('is-online', 'is-waking', 'is-offline');
+  status.classList.add('is-waking');
+  status.innerHTML = '<i></i> Waking up…';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 70000);
+  try {
+    const response = await fetch(`${server}/health`, { signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (sequence !== liveRequest) return;
+    status.classList.remove('is-waking'); status.classList.add('is-online'); status.innerHTML = '<i></i> API online';
+    const year = new Date().getFullYear();
+    const holidayResponse = await fetch(`${server}/holidays?year=${year}`, { signal: controller.signal });
+    if (!holidayResponse.ok) throw new Error(`HTTP ${holidayResponse.status}`);
+    const result = await holidayResponse.json();
+    const holidays = Array.isArray(result) ? result : result.holidays || result.data || [];
+    const today = new Date(); today.setHours(0,0,0,0);
+    const next = holidays.filter(item => new Date(`${item.date.slice(0,10)}T00:00:00`) >= today).sort((a,b)=>a.date.localeCompare(b.date))[0];
+    if (!next || sequence !== liveRequest) return;
+    const date = new Date(`${next.date.slice(0,10)}T00:00:00`);
+    document.getElementById('hero-month').textContent = date.toLocaleDateString('en-US', { month:'long', year:'numeric' });
+    document.getElementById('hero-day').textContent = date.getDate();
+    document.getElementById('hero-weekday').textContent = date.toLocaleDateString('en-US', { weekday:'long' });
+    document.getElementById('hero-name').textContent = next.name;
+    document.getElementById('hero-type').textContent = next.type === 'CUTI_BERSAMA' ? 'Cuti bersama' : 'Libur nasional';
+    document.getElementById('hero-type').className = next.type === 'CUTI_BERSAMA' ? 'leave' : 'public';
+    const days = Math.round((date-today)/86400000);
+    document.getElementById('hero-countdown').textContent = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
+  } catch {
+    if (sequence === liveRequest) { status.classList.remove('is-waking'); status.classList.add('is-offline'); status.innerHTML = '<i></i> API unreachable'; document.getElementById('hero-month').textContent = 'Live API unavailable'; document.getElementById('hero-weekday').textContent = 'Holiday data could not load'; document.getElementById('hero-name').textContent = 'Try again shortly'; document.getElementById('hero-countdown').textContent = ''; }
+  } finally { clearTimeout(timer); }
+}
 const input = document.getElementById('server-url');
 const message = document.getElementById('server-message');
 const radios = [...document.querySelectorAll('input[name="server"]')];
@@ -42,6 +85,7 @@ function applyBase(value) {
   else if (next === 'http://localhost:3000') radios[1].checked = true;
   else radios[2].checked = true;
   if (swaggerLoaded) renderSwagger();
+  updateLive(next);
 }
 function specWithServer() {
   const next = structuredClone(openApi);
@@ -78,3 +122,9 @@ document.getElementById('load-swagger').addEventListener('click', loadSwagger);
 const swaggerObserver = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { loadSwagger(); swaggerObserver.disconnect(); } }, { rootMargin: '200px' });
 swaggerObserver.observe(document.getElementById('swagger'));
 applyBase(initial);
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!reduceMotion && 'IntersectionObserver' in window) {
+  const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); revealObserver.unobserve(entry.target); } }), { threshold: .12 });
+  document.querySelectorAll('.section h2, .feature-grid article, .endpoint').forEach((element, index) => { element.classList.add('reveal'); element.style.transitionDelay = `${(index % 5) * 60}ms`; revealObserver.observe(element); });
+}

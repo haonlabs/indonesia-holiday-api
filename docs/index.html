@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#16181d">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Explore Indonesian public holidays and collective leave days through a simple JSON API.">
   <title>Indonesia Holiday API</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,13 +20,13 @@
     <nav id="primary-nav" class="nav-links" aria-label="Primary navigation">
       <a href="#calendar-section">Calendar</a><a href="#quick-start">Quick Start</a><a href="#endpoints">Endpoints</a><a href="#response">Response</a><a href="#swagger">Swagger</a>
     </nav>
-    <span class="api-status"><i></i> API online</span>
+    <span class="api-status" id="api-status" role="status" aria-live="polite"><i></i> Checking API…</span>
   </header>
   <main id="top">
     <section class="hero">
       <div class="hero-inner">
         <div class="hero-copy"><h1>Indonesian holidays and cuti bersama, served as JSON.</h1><p class="lead">Query Hari Libur Nasional and Cuti Bersama by year or type. Built with Express, Prisma, PostgreSQL, and an automated provider chain that keeps data fresh.</p><div class="actions"><a class="button primary" href="#calendar-section">Try the API <span aria-hidden="true">→</span></a><a class="button secondary" href="https://indonesia-holiday-api.onrender.com/holidays?year=2026">View 2026 Data</a></div></div>
-        <aside class="hero-card" aria-label="Upcoming holiday preview"><div class="hero-card-cap">December 2026</div><div class="hero-card-body"><strong>24</strong><span>Thursday</span><b>Hari Raya Natal</b><small><em>Cuti bersama</em> in 2 days</small></div><div class="hero-card-foot">Next holiday, read live from GET /holidays</div></aside>
+        <aside class="hero-card" aria-label="Upcoming holiday preview"><div class="hero-card-cap" id="hero-month">Loading holidays</div><div class="hero-card-body"><strong id="hero-day">—</strong><span id="hero-weekday">Waiting for API</span><b id="hero-name">Next holiday</b><small><em id="hero-type">Live data</em> <span id="hero-countdown"></span></small></div><div class="hero-card-foot">Next holiday, read live from GET /holidays</div></aside>
       </div>
     </section>
     <section class="api-strip" aria-label="API summary"><div><b><i></i> Live API</b><span>HTTPS + CORS</span></div><dl><div><dt>Base URL</dt><dd>https://indonesia-holiday-api.onrender.com</dd></div><div><dt>Data Types</dt><dd>PUBLIC_HOLIDAY, CUTI_BERSAMA</dd></div><div><dt>Storage</dt><dd>PostgreSQL via Prisma</dd></div><div><dt>Automation</dt><dd>GitHub Actions yearly scrape</dd></div></dl></section>
