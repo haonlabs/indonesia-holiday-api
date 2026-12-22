@@ -31,7 +31,24 @@ if (root) {
 
   let cursor = clampCursor(new Date());
   let type = '', selected = dateKey(new Date()), rows = [], status = 'loading', error = '', errorStatus = 0;
-  let requestId = 0, drawerOpen = false, ms = 0, stamp = false, gridAnim = false, secTimer = null, loadStart = 0;
+  let requestId = 0, drawerOpen = false, drawerEnter = false, ms = 0, stamp = false, secTimer = null, loadStart = 0, lastUrlKey = '', urlFlip = null, slideToken = 0;
+  const reduceMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function slideTo(dir, apply) {
+    if (!dir || reduceMotion() || !document.startViewTransition) { apply(); return; }
+    const token = ++slideToken;
+    document.documentElement.dataset.calSlide = dir > 0 ? 'next' : 'prev';
+    const cleanup = () => { if (token === slideToken) delete document.documentElement.dataset.calSlide; };
+    let ran = false;
+    const run = () => { if (!ran) { ran = true; apply(); } };
+    try {
+      const transition = document.startViewTransition(run);
+      Promise.resolve(transition.finished).then(cleanup, cleanup);
+    } catch {
+      cleanup();
+      run();
+    }
+  }
 
   function jsonNode(value) {
     // API strings go in as textContent/text nodes, never innerHTML.
@@ -74,6 +91,24 @@ if (root) {
 
   function render() {
     const year = cursor.getFullYear(), month = cursor.getMonth();
+    const now = performance.now();
+    const urlKey = `${year}|${type}`;
+    if (lastUrlKey && urlKey !== lastUrlKey && !reduceMotion()) {
+      const [prevYear, prevType] = lastUrlKey.split('|');
+      const params = new Set();
+      if (prevYear !== String(year)) params.add('year');
+      if (prevType !== type) params.add('type');
+      urlFlip = { params, start: now, until: now + 600 };
+    } else if (urlFlip && now >= urlFlip.until) urlFlip = null;
+    if (reduceMotion()) urlFlip = null;
+    lastUrlKey = urlKey;
+    const oldGrid = root.querySelector('[data-grid]');
+    const oldRing = oldGrid?.querySelector('.cal-ring');
+    let fromRing = null;
+    if (oldGrid && oldRing) {
+      const g = oldGrid.getBoundingClientRect(), r = oldRing.getBoundingClientRect();
+      if (g.width && r.width) fromRing = { x: r.left - g.left, y: r.top - g.top };
+    }
     const days = monthGrid(year, month);
     const filtered = rows.filter(x => !type || x.type === type);
     const byDate = new Map(rows.map(x => [String(x.date).slice(0, 10), x]));
@@ -110,7 +145,7 @@ if (root) {
       <div class="cal-main">
         <div class="cal-grid-side">
           <div class="cal-week" aria-hidden="true">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(x => `<span>${x}</span>`).join('')}</div>
-          <div class="cal-grid ${gridAnim ? 'anim' : ''}" role="grid" aria-label="${MONTHS[month]} ${year}" ${isLoading ? 'aria-busy="true"' : ''} data-grid></div>
+          <div class="cal-grid" role="grid" aria-label="${MONTHS[month]} ${year}" ${isLoading ? 'aria-busy="true"' : ''} data-grid></div>
           <div class="cal-legend" aria-hidden="true">
             <span><i class="sw sw-public"></i>Libur nasional (public holiday)</span>
             <span><i class="sw sw-cuti"></i>Cuti bersama (collective leave)</span>
@@ -154,12 +189,12 @@ if (root) {
       days.forEach((d, i) => {
         const key = dateKey(d), outside = d.getMonth() !== month;
         const h = outside ? undefined : shown.get(key);
-        const b = el('button', `cal-day${outside ? ' outside' : ''}${d.getDay() === 0 ? ' sun' : ''}${h ? ' has-holiday ' + (h.type === 'CUTI_BERSAMA' ? 'cuti' : 'public') : ''}${selected === key ? ' selected' : ''}${stamp && h ? ' stamp' : ''}`);
+        const b = el('button', `cal-day${outside ? ' outside' : ''}${d.getDay() === 0 ? ' sun' : ''}${h ? ' has-holiday ' + (h.type === 'CUTI_BERSAMA' ? 'cuti' : 'public') : ''}${selected === key ? ' selected' : ''}`);
         b.type = 'button'; b.dataset.date = key;
         b.setAttribute('role', 'gridcell');
         b.setAttribute('aria-label', h ? `${key}: ${h.name}` : key);
         if (outside) b.tabIndex = -1;
-        if (stamp && h) b.style.animationDelay = `${Math.min(i * 12, 300)}ms`;
+        if (stamp) { b.classList.add('stamp'); b.style.animationDelay = `${Math.min(i * 12, 300)}ms`; }
         const numRow = el('span', 'cal-numrow');
         numRow.append(el('span', 'cal-num', String(d.getDate())));
         if (key === todayKey) numRow.append(el('span', 'cal-today-dot'));
@@ -167,8 +202,23 @@ if (root) {
         if (h) b.append(el('small', undefined, shortName(h.name)));
         grid.append(b);
       });
+      const selCell = grid.querySelector('.cal-day.selected');
+      if (selCell) {
+        const ring = el('span', 'cal-ring');
+        ring.setAttribute('aria-hidden', 'true');
+        const x = selCell.offsetLeft, y = selCell.offsetTop;
+        ring.style.width = `${selCell.offsetWidth}px`;
+        ring.style.height = `${selCell.offsetHeight}px`;
+        ring.style.transform = `translate(${x}px, ${y}px)`;
+        grid.append(ring);
+        if (fromRing && !reduceMotion() && ring.animate && (Math.abs(fromRing.x - x) > .5 || Math.abs(fromRing.y - y) > .5)) {
+          ring.animate([
+            { transform: `translate(${fromRing.x}px, ${fromRing.y}px)` },
+            { transform: `translate(${x}px, ${y}px)` }
+          ], { duration: 240, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+        }
+      }
     }
-    if (gridAnim) setTimeout(() => root.querySelector('[data-grid]')?.classList.remove('anim'), 340);
 
     const hint = root.querySelector('[data-hint]');
     if (hint) hint.textContent = type ? `No ${TYPE_LABEL[type].toLowerCase()} in ${MONTHS[month]}.` : `No holidays in ${MONTHS[month]}.`;
@@ -256,7 +306,22 @@ if (root) {
       }
     }
 
-    root.querySelector('[data-url]').textContent = url;
+    const urlEl = root.querySelector('[data-url]');
+    urlEl.textContent = '';
+    const q = url.indexOf('?');
+    if (q === -1) urlEl.textContent = url;
+    else {
+      urlEl.append(document.createTextNode(url.slice(0, q + 1)));
+      url.slice(q + 1).split('&').forEach((pair, index) => {
+        if (index) urlEl.append(document.createTextNode('&'));
+        const key = pair.split('=')[0];
+        if (urlFlip && urlFlip.params.has(key)) {
+          const span = el('span', 'cal-param is-hl', pair);
+          span.style.animationDelay = `${-Math.min(600, Math.max(0, now - urlFlip.start))}ms`;
+          urlEl.append(span);
+        } else urlEl.append(document.createTextNode(pair));
+      });
+    }
     root.querySelector('[data-meta]').textContent = isLoading ? 'pending…' : status === 'error' ? `failed${errorStatus ? ` · ${errorStatus}` : ''}` : `200 · ${rows.length} records · ${ms} ms`;
 
     if (drawerOpen) {
@@ -265,26 +330,84 @@ if (root) {
       if (isLoading) body.append(el('pre', 'cal-json', 'pending…'));
       else if (status === 'error') body.append(el('pre', 'cal-json', error || 'Could not load holidays.'));
       else body.append(jsonNode(rows));
+      if (drawerEnter) {
+        drawerEnter = false;
+        const drawer = root.querySelector('.cal-drawer');
+        if (drawer && !reduceMotion() && drawer.animate) {
+          const margin = parseFloat(getComputedStyle(drawer).marginTop) || 0;
+          const height = drawer.offsetHeight;
+          drawer.style.overflow = 'hidden';
+          const anim = drawer.animate([
+            { height: '0px', marginTop: '0px', opacity: 0 },
+            { height: `${height}px`, marginTop: `${margin}px`, opacity: 1 }
+          ], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+          const clear = () => { drawer.style.overflow = ''; };
+          anim.onfinish = clear; anim.oncancel = clear;
+        }
+      }
     }
 
     root.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
-      const next = clampCursor(new Date(year, month + Number(b.dataset.step), cursor.getDate()));
-      cursor = next; selected = ''; gridAnim = true; load();
+      const step = Number(b.dataset.step);
+      slideTo(step, () => {
+        cursor = clampCursor(new Date(cursor.getFullYear(), cursor.getMonth() + step, cursor.getDate()));
+        selected = ''; load();
+      });
     });
-    root.querySelector('[data-today]').onclick = () => { cursor = clampCursor(new Date()); selected = dateKey(cursor); gridAnim = true; load(); };
+    root.querySelector('[data-today]').onclick = () => {
+      const target = clampCursor(new Date());
+      const dir = target.getFullYear() !== cursor.getFullYear() || target.getMonth() !== cursor.getMonth() ? (target > cursor ? 1 : -1) : 0;
+      slideTo(dir, () => { cursor = target; selected = dateKey(cursor); load(); });
+    };
     root.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { type = b.dataset.type; stamp = true; load(); });
-    root.querySelector('[data-year]').onchange = e => { cursor = clampCursor(new Date(Math.min(2027, Math.max(2025, Number(e.target.value))), month, cursor.getDate())); selected = ''; gridAnim = true; load(); };
-    root.querySelector('[data-year-back]')?.addEventListener('click', () => { cursor = new Date(2026, month, cursor.getDate()); gridAnim = true; load(); });
+    root.querySelector('[data-year]').onchange = e => {
+      const targetYear = Math.min(2027, Math.max(2025, Number(e.target.value)));
+      const dir = targetYear > cursor.getFullYear() ? 1 : targetYear < cursor.getFullYear() ? -1 : 0;
+      slideTo(dir, () => { cursor = clampCursor(new Date(targetYear, cursor.getMonth(), cursor.getDate())); selected = ''; load(); });
+    };
+    root.querySelector('[data-year-back]')?.addEventListener('click', () => {
+      const dir = 2026 > cursor.getFullYear() ? 1 : 2026 < cursor.getFullYear() ? -1 : 0;
+      slideTo(dir, () => { cursor = new Date(2026, cursor.getMonth(), cursor.getDate()); load(); });
+    });
     root.querySelector('[data-next-month]')?.addEventListener('click', () => {
       if (!nextAfterMonth) return;
       const d = localDate(nextAfterMonth.date);
-      cursor = clampCursor(new Date(d.getFullYear(), d.getMonth(), 1)); gridAnim = true; load();
+      const dir = d.getFullYear() > cursor.getFullYear() || (d.getFullYear() === cursor.getFullYear() && d.getMonth() > cursor.getMonth()) ? 1 : -1;
+      slideTo(dir, () => { cursor = clampCursor(new Date(d.getFullYear(), d.getMonth(), 1)); load(); });
     });
     root.querySelector('[data-retry]')?.addEventListener('click', load);
-    root.querySelector('[data-response]').onclick = () => { drawerOpen = !drawerOpen; render(); };
+    root.querySelector('[data-response]').onclick = () => {
+      const btn = root.querySelector('[data-response]');
+      if (!drawerOpen) { drawerOpen = true; drawerEnter = true; render(); return; }
+      drawerOpen = false;
+      btn.setAttribute('aria-expanded', 'false');
+      const drawer = root.querySelector('.cal-drawer');
+      if (drawer && !reduceMotion() && drawer.animate) {
+        const margin = parseFloat(getComputedStyle(drawer).marginTop) || 0;
+        const height = drawer.offsetHeight;
+        drawer.style.overflow = 'hidden';
+        const anim = drawer.animate([
+          { height: `${height}px`, marginTop: `${margin}px`, opacity: 1 },
+          { height: '0px', marginTop: '0px', opacity: 0 }
+        ], { duration: 180, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+        const done = () => { if (drawer.isConnected) render(); };
+        anim.onfinish = done; anim.oncancel = done;
+      } else render();
+    };
     const copyFeedback = (btn, labelEl, doneText, restoreText) => {
       labelEl.textContent = doneText;
-      setTimeout(() => { if (labelEl.isConnected) labelEl.textContent = restoreText; }, 1500);
+      const svg = btn.querySelector('svg');
+      const size = svg ? Number(svg.getAttribute('width')) || 16 : 16;
+      if (svg) svg.outerHTML = icon('check', size);
+      btn.classList.add('is-copied');
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        if (!labelEl.isConnected) return;
+        labelEl.textContent = restoreText;
+        const current = btn.querySelector('svg');
+        if (current) current.outerHTML = icon('copy', Number(current.getAttribute('width')) || size);
+        btn.classList.remove('is-copied');
+      }, 1500);
     };
     root.querySelector('[data-copy-url]').onclick = async e => {
       try { await navigator.clipboard.writeText(url); } catch { /* clipboard can be unavailable on http; label still confirms the attempt */ }
@@ -297,8 +420,9 @@ if (root) {
     root.querySelectorAll('[data-date]').forEach(b => b.onclick = () => {
       selected = b.dataset.date;
       const d = localDate(selected);
-      if (d.getFullYear() !== year || d.getMonth() !== month) { cursor = clampCursor(new Date(d.getFullYear(), d.getMonth(), d.getDate())); load(); }
-      else render();
+      if (d.getFullYear() !== year || d.getMonth() !== month) {
+        slideTo(d > cursor ? 1 : -1, () => { cursor = clampCursor(new Date(d.getFullYear(), d.getMonth(), d.getDate())); load(); });
+      } else render();
     });
     grid.onkeydown = e => {
       const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
@@ -306,9 +430,27 @@ if (root) {
       e.preventDefault();
       const d = addDays(localDate(e.target.dataset.date), delta);
       selected = dateKey(d);
-      if (d.getFullYear() !== year || d.getMonth() !== month) { cursor = clampCursor(d); gridAnim = true; load(); }
-      else { render(); root.querySelector(`[data-date="${selected}"]`)?.focus(); }
+      if (d.getFullYear() !== year || d.getMonth() !== month) {
+        slideTo(delta > 0 ? 1 : -1, () => { cursor = clampCursor(d); load(); });
+      } else { render(); root.querySelector(`[data-date="${selected}"]`)?.focus(); }
     };
+    let touchStart = null;
+    grid.addEventListener('touchstart', e => {
+      const t = e.touches[0];
+      if (t) touchStart = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+    grid.addEventListener('touchend', e => {
+      const start = touchStart, t = e.changedTouches[0];
+      touchStart = null;
+      if (!start || !t) return;
+      const dx = t.clientX - start.x, dy = t.clientY - start.y;
+      if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+      const step = dx < 0 ? 1 : -1;
+      slideTo(step, () => {
+        cursor = clampCursor(new Date(cursor.getFullYear(), cursor.getMonth() + step, cursor.getDate()));
+        selected = ''; load();
+      });
+    }, { passive: true });
     stamp = false;
   }
 
