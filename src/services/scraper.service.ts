@@ -6,7 +6,7 @@ import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { toUtcDate } from "../utils/date";
 import { HttpError } from "../utils/http-error";
-import { compareHolidayDates, parseGoogleHolidayCalendar } from "../utils/holiday-calendar";
+import { compareHolidayDates, parseGoogleHolidayCalendar, preferGoogleCalendar } from "../utils/holiday-calendar";
 
 export type ScrapedHoliday = {
   date: string;
@@ -22,25 +22,21 @@ export type ScrapeResult = {
   holidays: ScrapedHoliday[];
 };
 
-async function validateGoogleCalendar(year: number, holidays: ScrapedHoliday[]) {
+async function reconcileGoogleCalendar(year: number, holidays: ScrapedHoliday[]): Promise<ScrapedHoliday[]> {
   const url = "https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics";
   try {
     const { data } = await axios.get<string>(url, { timeout: 10000, responseType: "text" });
     const calendar = parseGoogleHolidayCalendar(String(data), year);
     if (!calendar.length) {
       logger.warn({ year }, "Google Calendar has no holiday data for year; skipping comparison");
-      return;
+      return holidays;
     }
     const differences = compareHolidayDates(holidays, calendar);
-    const typesPresent = new Set(holidays.map((holiday) => holiday.type));
-    if (differences.missing.length || !typesPresent.has(HolidayType.PUBLIC_HOLIDAY) || !typesPresent.has(HolidayType.CUTI_BERSAMA)) {
-      logger.error({ year, missingFromScrape: differences.missing, missingTypes: [HolidayType.PUBLIC_HOLIDAY, HolidayType.CUTI_BERSAMA].filter((type) => !typesPresent.has(type)) }, "Scraped holidays do not cover Google Calendar holidays");
-      throw new Error(`Holiday scrape for ${year} does not match Google Calendar`);
-    }
     if (differences.extra.length) logger.warn({ year, datesOnlyInScrape: differences.extra }, "Scraped holidays are absent from Google Calendar");
+    return preferGoogleCalendar(holidays, calendar);
   } catch (error) {
-    if (error instanceof Error && error.message === `Holiday scrape for ${year} does not match Google Calendar`) throw error;
     logger.warn({ year, error }, "Google Calendar unavailable; skipping holiday comparison");
+    return holidays;
   }
 }
 
@@ -917,6 +913,7 @@ async function upsertHolidays(
   let count = 0;
 
   for (const holiday of holidays) {
+    await prisma.holiday.deleteMany({ where: { date: toUtcDate(holiday.date), type: { not: holiday.type } } });
     await prisma.holiday.upsert({
       where: {
         holiday_date_type_unique: {
@@ -944,8 +941,8 @@ async function upsertHolidays(
 async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<ScrapeResult> {
   const structuredResult = await getStructuredProviderData(year);
   if (structuredResult) {
-    await validateGoogleCalendar(year, structuredResult.holidays);
-    const upsertedCount = persist ? await upsertHolidays(structuredResult.holidays, year) : 0;
+    const reconciled = await reconcileGoogleCalendar(year, structuredResult.holidays);
+    const upsertedCount = persist ? await upsertHolidays(reconciled, year) : 0;
     logger.info(
       {
         year,
@@ -961,7 +958,7 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
       sourceUrl: structuredResult.sourceUrl,
       scrapedCount: structuredResult.holidays.length,
       upsertedCount,
-      holidays: structuredResult.holidays,
+      holidays: reconciled,
     };
   }
 
@@ -969,7 +966,8 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
   const sourceUrl = sourceDocument.url;
   logger.info({ year, sourceUrl }, "Starting holiday scrape");
 
-  const holidays = parseHolidayHtml(sourceDocument.html, year);
+  const scraped = parseHolidayHtml(sourceDocument.html, year);
+  const holidays = await reconcileGoogleCalendar(year, scraped);
   if (!holidays.length) {
     throw new HttpError(
       422,
@@ -980,8 +978,8 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
     );
   }
 
-  await validateGoogleCalendar(year, holidays);
-  const upsertedCount = persist ? await upsertHolidays(holidays, year) : 0;
+  const reconciled = await reconcileGoogleCalendar(year, holidays);
+  const upsertedCount = persist ? await upsertHolidays(reconciled, year) : 0;
   logger.info(
     {
       year,
@@ -1001,9 +999,9 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
   return {
     year,
     sourceUrl,
-    scrapedCount: holidays.length,
+    scrapedCount: reconciled.length,
     upsertedCount,
-    holidays,
+    holidays: reconciled,
   };
 }
 

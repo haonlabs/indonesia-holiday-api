@@ -22,3 +22,9 @@ export function compareHolidayDates(scraped: CalendarHoliday[], calendar: Calend
     extra: scraped.filter((holiday) => !calendarKeys.has(key(holiday))),
   };
 }
+
+export function preferGoogleCalendar(scraped: CalendarHoliday[], calendar: CalendarHoliday[]): CalendarHoliday[] {
+  const byDate = new Map(scraped.map((holiday) => [holiday.date, holiday]));
+  for (const holiday of calendar) byDate.set(holiday.date, holiday);
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
