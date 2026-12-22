@@ -32,10 +32,9 @@ if (root) {
   let cursor = clampCursor(new Date());
   let type = '', selected = dateKey(new Date()), rows = [], status = 'loading', error = '', errorStatus = 0;
   let requestId = 0, drawerOpen = false, drawerEnter = false, ms = 0, stamp = false, secTimer = null, loadStart = 0, lastUrlKey = '', urlFlip = null, slideToken = 0;
-  const reduceMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function slideTo(dir, apply) {
-    if (!dir || reduceMotion() || !document.startViewTransition) { apply(); return; }
+    if (!dir || !document.startViewTransition) { apply(); return; }
     const token = ++slideToken;
     document.documentElement.dataset.calSlide = dir > 0 ? 'next' : 'prev';
     const cleanup = () => { if (token === slideToken) delete document.documentElement.dataset.calSlide; };
@@ -94,14 +93,13 @@ if (root) {
     const year = cursor.getFullYear(), month = cursor.getMonth();
     const now = performance.now();
     const urlKey = `${year}|${type}`;
-    if (lastUrlKey && urlKey !== lastUrlKey && !reduceMotion()) {
+    if (lastUrlKey && urlKey !== lastUrlKey) {
       const [prevYear, prevType] = lastUrlKey.split('|');
       const params = new Set();
       if (prevYear !== String(year)) params.add('year');
       if (prevType !== type) params.add('type');
       urlFlip = { params, start: now, until: now + 600 };
     } else if (urlFlip && now >= urlFlip.until) urlFlip = null;
-    if (reduceMotion()) urlFlip = null;
     lastUrlKey = urlKey;
     const oldGrid = root.querySelector('[data-grid]');
     const oldRing = oldGrid?.querySelector('.cal-ring');
@@ -212,7 +210,7 @@ if (root) {
         ring.style.height = `${selCell.offsetHeight}px`;
         ring.style.transform = `translate(${x}px, ${y}px)`;
         grid.append(ring);
-        if (fromRing && !reduceMotion() && ring.animate && (Math.abs(fromRing.x - x) > .5 || Math.abs(fromRing.y - y) > .5)) {
+        if (fromRing && ring.animate && (Math.abs(fromRing.x - x) > .5 || Math.abs(fromRing.y - y) > .5)) {
           ring.animate([
             { transform: `translate(${fromRing.x}px, ${fromRing.y}px)` },
             { transform: `translate(${x}px, ${y}px)` }
@@ -334,7 +332,7 @@ if (root) {
       if (drawerEnter) {
         drawerEnter = false;
         const drawer = root.querySelector('.cal-drawer');
-        if (drawer && !reduceMotion() && drawer.animate) {
+        if (drawer && drawer.animate) {
           const margin = parseFloat(getComputedStyle(drawer).marginTop) || 0;
           const height = drawer.offsetHeight;
           drawer.style.overflow = 'hidden';
@@ -383,7 +381,7 @@ if (root) {
       drawerOpen = false;
       btn.setAttribute('aria-expanded', 'false');
       const drawer = root.querySelector('.cal-drawer');
-      if (drawer && !reduceMotion() && drawer.animate) {
+      if (drawer && drawer.animate) {
         const margin = parseFloat(getComputedStyle(drawer).marginTop) || 0;
         const height = drawer.offsetHeight;
         drawer.style.overflow = 'hidden';

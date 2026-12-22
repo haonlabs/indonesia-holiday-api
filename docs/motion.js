@@ -53,7 +53,7 @@ function advanceHoliday() {
   holidayIndex = (holidayIndex + 1) % liveHolidays.length;
   showHoliday(liveHolidays[holidayIndex]);
   const preview = document.querySelector('.hero-card');
-  if (!reduceMotion && preview.animate) preview.animate([{ transform: 'translateY(12px) rotate(2deg)', opacity: .65 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+  if (preview.animate) preview.animate([{ transform: 'translateY(12px) rotate(2deg)', opacity: .65 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
 }
 async function updateLive(server) {
   const sequence = ++liveRequest;
@@ -162,7 +162,6 @@ const swaggerObserver = new IntersectionObserver(entries => { if (entries.some(e
 swaggerObserver.observe(document.getElementById('swagger'));
 applyBase(initial);
 
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.getElementById('tear-next').addEventListener('click', advanceHoliday);
 window.addEventListener('scroll', () => document.querySelector('.site-header').classList.toggle('has-scroll', window.scrollY > 4), { passive: true });
 const heroCard = document.querySelector('.hero-card');
@@ -176,7 +175,7 @@ heroCard.addEventListener('pointerup', event => {
   swipeStart = null;
 });
 heroCard.addEventListener('pointercancel', () => { swipeStart = null; });
-if (!reduceMotion && 'IntersectionObserver' in window) {
+if ('IntersectionObserver' in window) {
   const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); revealObserver.unobserve(entry.target); } }), { threshold: .12 });
   document.querySelectorAll('.section').forEach(section => {
     section.querySelectorAll(':scope > h2, :scope > .section-intro, :scope > .code, :scope > .endpoint-list, :scope > .response-layout, :scope > .server-panel, :scope > .swagger-card, :scope > .feature-grid').forEach((element, index) => {

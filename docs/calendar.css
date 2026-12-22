@@ -192,7 +192,7 @@
   .cal-message { padding: 28px 20px; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+
   .cal-day, .cal-upcard, .cal-nav button, .cal-filters button, .cal-barbtn, .cal-btn-dark, .cal-btn-light, .cal-nextlink, .cal-nextday, .cal-copyjson {
     transition: transform 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out;
   }
@@ -227,4 +227,3 @@
   @keyframes cal-shimmer { 0% { opacity: 1; } 50% { opacity: .55; } 100% { opacity: 1; } }
   .cal-pill.is-loading i { animation: cal-pulse 1400ms ease-in-out infinite; }
   @keyframes cal-pulse { 50% { opacity: .35; } }
-}
