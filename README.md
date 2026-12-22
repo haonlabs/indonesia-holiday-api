@@ -111,9 +111,9 @@ The API root route (`GET /`) redirects to `DOCS_URL`, so opening the Render base
 
 ## Scraper
 
-The scraper exposes `scrapeHolidays(year: number)`. It fetches a trusted public page, detects separate sections for `Hari Libur Nasional` and `Cuti Bersama`, normalizes dates to `YYYY-MM-DD`, and upserts records using the unique `(date, type)` constraint.
+The scraper exposes `scrapeHolidays(year: number)`. If `src/data/skb/<year>.json` exists, its entries are the authoritative records saved for that year; scraper and Google Calendar results are only compared and differences are logged. Existing database rows absent from the SKB are retained and logged. If no SKB file exists, scraper and Google Calendar data are reconciled as a fallback.
 
-The scraper uses a provider chain. It tries fast structured public JSON sources first, then falls back to web/source discovery and HTML scraping. Records are normalized into the local `Holiday` model, with names containing `Cuti Bersama` classified as `CUTI_BERSAMA` and the rest as `PUBLIC_HOLIDAY`. The scrape has a hard timeout so automation does not hang indefinitely.
+To add a year, add `src/data/skb/<year>.json` as an array of `{ "date": "YYYY-MM-DD", "name": "...", "type": "PUBLIC_HOLIDAY" | "CUTI_BERSAMA" }` entries copied from the applicable SKB and revisions. Build copies these files into `dist/data/skb` for runtime use.
 
 ## Yearly Automation
 
