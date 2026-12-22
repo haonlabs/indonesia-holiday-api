@@ -960,9 +960,7 @@ async function upsertHolidays(
 async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<ScrapeResult> {
   const skbHolidays = readSkb(year);
   if (skbHolidays) {
-    void scrapeFromSources(year)
-      .then((scraped) => logDifferences(year, "scrape", skbHolidays, scraped.holidays))
-      .catch((error) => logger.warn({ year, error }, "Scrape unavailable; using SKB data"));
+    logger.info({ year }, "Skipping scrape comparison for SKB-backed year to keep the authoritative save independent of scrape availability");
     const calendar = await fetchGoogleCalendar(year);
     if (calendar.length) logDifferences(year, "Google Calendar", skbHolidays, calendar);
     const existing = persist ? await prisma.holiday.findMany({ where: { year } }) : [];
