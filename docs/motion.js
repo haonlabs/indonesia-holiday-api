@@ -34,6 +34,27 @@ document.querySelectorAll('[data-copy]').forEach(button => button.addEventListen
 
 const base = 'https://indonesia-holiday-api.onrender.com';
 let liveRequest = 0;
+let liveHolidays = [];
+let holidayIndex = 0;
+function showHoliday(item) {
+  const date = new Date(`${item.date.slice(0,10)}T00:00:00`);
+  const today = new Date(); today.setHours(0,0,0,0);
+  document.getElementById('hero-month').textContent = date.toLocaleDateString('en-US', { month:'long', year:'numeric' });
+  document.getElementById('hero-day').textContent = date.getDate();
+  document.getElementById('hero-weekday').textContent = date.toLocaleDateString('en-US', { weekday:'long' });
+  document.getElementById('hero-name').textContent = item.name;
+  document.getElementById('hero-type').textContent = item.type === 'CUTI_BERSAMA' ? 'Cuti bersama' : 'Libur nasional';
+  document.getElementById('hero-type').className = item.type === 'CUTI_BERSAMA' ? 'leave' : 'public';
+  const days = Math.round((date-today)/86400000);
+  document.getElementById('hero-countdown').textContent = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+function advanceHoliday() {
+  if (!liveHolidays.length) return;
+  holidayIndex = (holidayIndex + 1) % liveHolidays.length;
+  showHoliday(liveHolidays[holidayIndex]);
+  const preview = document.querySelector('.hero-card');
+  if (!reduceMotion && preview.animate) preview.animate([{ transform: 'translateY(12px) rotate(2deg)', opacity: .65 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+}
 async function updateLive(server) {
   const sequence = ++liveRequest;
   const status = document.getElementById('api-status');
@@ -49,20 +70,12 @@ async function updateLive(server) {
     const result = await response.json();
     const holidays = Array.isArray(result) ? result : result.holidays || result.data || [];
     const today = new Date(); today.setHours(0,0,0,0);
-    const next = holidays.filter(item => new Date(`${item.date.slice(0,10)}T00:00:00`) >= today).sort((a,b)=>a.date.localeCompare(b.date))[0];
+    const upcoming = holidays.filter(item => new Date(`${item.date.slice(0,10)}T00:00:00`) >= today).sort((a,b)=>a.date.localeCompare(b.date));
     if (sequence !== liveRequest) return;
-    if (next) {
-      const date = new Date(`${next.date.slice(0,10)}T00:00:00`);
-      document.getElementById('hero-month').textContent = date.toLocaleDateString('en-US', { month:'long', year:'numeric' });
-      document.getElementById('hero-day').textContent = date.getDate();
-      document.getElementById('hero-weekday').textContent = date.toLocaleDateString('en-US', { weekday:'long' });
-      document.getElementById('hero-name').textContent = next.name;
-      document.getElementById('hero-type').textContent = next.type === 'CUTI_BERSAMA' ? 'Cuti bersama' : 'Libur nasional';
-      document.getElementById('hero-type').className = next.type === 'CUTI_BERSAMA' ? 'leave' : 'public';
-      const days = Math.round((date-today)/86400000);
-      document.getElementById('hero-countdown').textContent = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
-      const preview = document.querySelector('.hero-card');
-      if (!reduceMotion && preview.animate) preview.animate([{ transform: 'translateY(8px) rotate(-1deg)', opacity: .7 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+    liveHolidays = upcoming;
+    holidayIndex = 0;
+    if (liveHolidays.length) {
+      showHoliday(liveHolidays[holidayIndex]);
     } else {
       document.getElementById('hero-month').textContent = `${year} holidays`;
       document.getElementById('hero-day').textContent = '—';
@@ -150,6 +163,19 @@ swaggerObserver.observe(document.getElementById('swagger'));
 applyBase(initial);
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.getElementById('tear-next').addEventListener('click', advanceHoliday);
+window.addEventListener('scroll', () => document.querySelector('.site-header').classList.toggle('has-scroll', window.scrollY > 4), { passive: true });
+const heroCard = document.querySelector('.hero-card');
+let swipeStart = null;
+heroCard.addEventListener('pointerdown', event => { if (event.target.closest('button')) return; swipeStart = { x: event.clientX, y: event.clientY, id: event.pointerId }; });
+heroCard.addEventListener('pointerup', event => {
+  if (!swipeStart || swipeStart.id !== event.pointerId) return;
+  const dx = event.clientX - swipeStart.x;
+  const dy = event.clientY - swipeStart.y;
+  if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.2) advanceHoliday();
+  swipeStart = null;
+});
+heroCard.addEventListener('pointercancel', () => { swipeStart = null; });
 if (!reduceMotion && 'IntersectionObserver' in window) {
   const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); revealObserver.unobserve(entry.target); } }), { threshold: .12 });
   document.querySelectorAll('.section').forEach(section => {
