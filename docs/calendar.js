@@ -43,6 +43,7 @@ if (root) {
     const run = () => { if (!ran) { ran = true; apply(); } };
     try {
       const transition = document.startViewTransition(run);
+      Promise.resolve(transition.ready).catch(() => {});
       Promise.resolve(transition.finished).then(cleanup, cleanup);
     } catch {
       cleanup();
@@ -194,7 +195,7 @@ if (root) {
         b.setAttribute('role', 'gridcell');
         b.setAttribute('aria-label', h ? `${key}: ${h.name}` : key);
         if (outside) b.tabIndex = -1;
-        if (stamp) { b.classList.add('stamp'); b.style.animationDelay = `${Math.min(i * 12, 300)}ms`; }
+        if (stamp && h) { b.classList.add('stamp'); b.style.animationDelay = `${Math.min(i * 12, 300)}ms`; }
         const numRow = el('span', 'cal-numrow');
         numRow.append(el('span', 'cal-num', String(d.getDate())));
         if (key === todayKey) numRow.append(el('span', 'cal-today-dot'));
