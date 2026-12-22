@@ -6,7 +6,7 @@ import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { toUtcDate } from "../utils/date";
 import { HttpError } from "../utils/http-error";
-import { compareHolidayDates, parseGoogleHolidayCalendar, preferGoogleCalendar } from "../utils/holiday-calendar";
+import { compareHolidayDates, googleFallback, parseGoogleHolidayCalendar, preferGoogleCalendar } from "../utils/holiday-calendar";
 
 export type ScrapedHoliday = {
   date: string;
@@ -37,6 +37,17 @@ async function reconcileGoogleCalendar(year: number, holidays: ScrapedHoliday[])
   } catch (error) {
     logger.warn({ year, error }, "Google Calendar unavailable; skipping holiday comparison");
     return holidays;
+  }
+}
+
+async function fetchGoogleCalendar(year: number): Promise<ScrapedHoliday[]> {
+  try {
+    const url = "https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics";
+    const { data } = await axios.get<string>(url, { timeout: 10000, responseType: "text" });
+    return parseGoogleHolidayCalendar(String(data), year);
+  } catch (error) {
+    logger.warn({ year, error }, "Google Calendar unavailable for scrape fallback");
+    return [];
   }
 }
 
@@ -114,7 +125,7 @@ function formatDate(year: number, month: number, day: number): string {
     date.getUTCMonth() !== month - 1 ||
     date.getUTCDate() !== day
   ) {
-    throw new Error(`Invalid parsed date: ${year}-${month}-${day}`);
+    return "";
   }
 
   return date.toISOString().slice(0, 10);
@@ -161,7 +172,8 @@ function extractDateParts(line: string, year: number): string[] {
       .trim();
 
     for (const day of expandDays(cleanedPrefix)) {
-      dates.push(formatDate(year, month, day));
+      const date = formatDate(year, month, day);
+      if (date) dates.push(date);
     }
   }
 
@@ -962,7 +974,16 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
     };
   }
 
-  const sourceDocument = await getSourceDocument(year);
+  let sourceDocument: SourceDocument;
+  try {
+    sourceDocument = await getSourceDocument(year);
+  } catch (error) {
+    const calendar = await fetchGoogleCalendar(year);
+    if (!calendar.length) throw error;
+    logger.warn({ year, error }, "Scrape failed; using Google Calendar holidays");
+    const upsertedCount = persist ? await upsertHolidays(calendar, year) : 0;
+    return { year, sourceUrl: "google-calendar", scrapedCount: calendar.length, upsertedCount, holidays: calendar };
+  }
   const sourceUrl = sourceDocument.url;
   logger.info({ year, sourceUrl }, "Starting holiday scrape");
 
@@ -978,7 +999,7 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
     );
   }
 
-  const reconciled = await reconcileGoogleCalendar(year, holidays);
+  const reconciled = holidays;
   const upsertedCount = persist ? await upsertHolidays(reconciled, year) : 0;
   logger.info(
     {

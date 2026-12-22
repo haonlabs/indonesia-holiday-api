@@ -28,3 +28,8 @@ export function preferGoogleCalendar(scraped: CalendarHoliday[], calendar: Calen
   for (const holiday of calendar) byDate.set(holiday.date, holiday);
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
+
+export function googleFallback(calendar: CalendarHoliday[], scrapeError?: unknown): CalendarHoliday[] {
+  if (scrapeError && !calendar.length) throw scrapeError;
+  return calendar;
+}
