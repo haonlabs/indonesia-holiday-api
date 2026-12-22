@@ -571,7 +571,7 @@ async function fetchReaderHtml(url: string): Promise<string | undefined> {
   }
 
   return fetchHtml(`https://r.jina.ai/${url}`, {
-    timeoutMs: 15000,
+    timeoutMs: 2000,
     warnOnFailure: false,
   });
 }
@@ -819,6 +819,9 @@ async function findFirstValidCandidate(
         continue;
       }
 
+      const origin = getOrigin(candidateUrl);
+      if (origin && unavailableOrigins.has(origin)) continue;
+
       const readerHtml = await fetchReaderHtml(candidateUrl);
       if (readerHtml && isValidHolidaySource(readerHtml, year)) {
         sourceDocument = {
@@ -960,9 +963,6 @@ async function upsertHolidays(
 async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<ScrapeResult> {
   const skbHolidays = readSkb(year);
   if (skbHolidays) {
-    logger.info({ year }, "Skipping scrape comparison for SKB-backed year to keep the authoritative save independent of scrape availability");
-    const calendar = await fetchGoogleCalendar(year);
-    if (calendar.length) logDifferences(year, "Google Calendar", skbHolidays, calendar);
     const existing = persist ? await prisma.holiday.findMany({ where: { year } }) : [];
     const skbDates = new Set(skbHolidays.map((h) => h.date));
     const stale = existing.filter((h) => !skbDates.has(h.date.toISOString().slice(0, 10)));
@@ -975,6 +975,7 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
       }
     }
     const upsertedCount = persist ? await upsertHolidays(skbHolidays, year) : 0;
+    await checkSkbSources(year, skbHolidays);
     return { year, sourceUrl: `src/data/skb/${year}.json`, scrapedCount: skbHolidays.length, upsertedCount, holidays: skbHolidays };
   }
   logger.warn({ year }, "No SKB file found; using scrape and Google Calendar fallback");
@@ -1051,6 +1052,25 @@ async function scrapeHolidaysInternal(year: number, persist: boolean): Promise<S
     upsertedCount,
     holidays: reconciled,
   };
+}
+
+async function checkSkbSources(year: number, skb: ScrapedHoliday[]): Promise<void> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const [google, scrape] = await Promise.all([
+      axios.get<string>("https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics", { timeout: 5000, signal: controller.signal, responseType: "text" })
+        .then(({ data }) => parseGoogleHolidayCalendar(String(data), year))
+        .catch((error) => { logger.warn({ year, error }, "Google Calendar check failed"); return []; }),
+      axios.get<unknown>(`https://date.nager.at/api/v3/PublicHolidays/${year}/ID`, { timeout: 5000, signal: controller.signal })
+        .then(({ data }) => normalizeStructuredHolidays(data, year))
+        .catch((error) => { logger.warn({ year, error }, "Structured scrape check failed"); return []; }),
+    ]);
+    if (google.length) logDifferences(year, "Google Calendar", skb, google);
+    if (scrape.length) logDifferences(year, "scrape", skb, scrape);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function scrapeFromSources(year: number): Promise<{ holidays: ScrapedHoliday[] }> {
