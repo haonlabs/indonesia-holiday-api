@@ -63,7 +63,6 @@ GET /holidays
 GET /holidays?year=2026
 GET /holidays?type=PUBLIC_HOLIDAY
 GET /holidays?type=CUTI_BERSAMA
-POST /admin/scrape?year=2026
 ```
 
 ## API Documentation
