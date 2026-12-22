@@ -10,7 +10,9 @@ jobs:
   ping-api:
     name: Ping holidays endpoint
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    # Retries plus a Render cold start can exceed 2 minutes, and a cancelled run reports nothing.
+    timeout-minutes: 4
+    permissions: {}
 
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL || 'https://indonesia-holiday-api.onrender.com' }}

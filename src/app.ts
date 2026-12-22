@@ -5,7 +5,6 @@ import pinoHttp from "pino-http";
 import { env } from "./config/env";
 import { logger } from "./lib/logger";
 import { errorMiddleware } from "./middleware/error.middleware";
-import { adminRouter } from "./routes/admin.routes";
 import { holidayRouter } from "./routes/holiday.routes";
 
 export const app = express();
@@ -28,5 +27,4 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/holidays", holidayRouter);
-app.use("/admin", adminRouter);
 app.use(errorMiddleware);
