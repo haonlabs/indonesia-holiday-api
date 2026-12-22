@@ -61,6 +61,8 @@ async function updateLive(server) {
       document.getElementById('hero-type').className = next.type === 'CUTI_BERSAMA' ? 'leave' : 'public';
       const days = Math.round((date-today)/86400000);
       document.getElementById('hero-countdown').textContent = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
+      const preview = document.querySelector('.hero-card');
+      if (!reduceMotion && preview.animate) preview.animate([{ transform: 'translateY(8px) rotate(-1deg)', opacity: .7 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
     } else {
       document.getElementById('hero-month').textContent = `${year} holidays`;
       document.getElementById('hero-day').textContent = '—';
@@ -150,5 +152,11 @@ applyBase(initial);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (!reduceMotion && 'IntersectionObserver' in window) {
   const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); revealObserver.unobserve(entry.target); } }), { threshold: .12 });
-  document.querySelectorAll('.section h2, .feature-grid article, .endpoint').forEach((element, index) => { element.classList.add('reveal'); element.style.transitionDelay = `${(index % 5) * 60}ms`; revealObserver.observe(element); });
+  document.querySelectorAll('.section').forEach(section => {
+    section.querySelectorAll(':scope > h2, :scope > .section-intro, :scope > .code, :scope > .endpoint-list, :scope > .response-layout, :scope > .server-panel, :scope > .swagger-card, :scope > .feature-grid').forEach((element, index) => {
+      element.classList.add('reveal');
+      element.style.transitionDelay = `${index * 70}ms`;
+      revealObserver.observe(element);
+    });
+  });
 }
