@@ -39,33 +39,57 @@ async function updateLive(server) {
   const status = document.getElementById('api-status');
   status.classList.remove('is-online', 'is-waking', 'is-offline');
   status.classList.add('is-waking');
-  status.innerHTML = '<i></i> Waking up…';
+  status.innerHTML = '<i></i> Checking API…';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 70000);
+  const year = new Date().getFullYear();
   try {
-    const response = await fetch(`${server}/health`, { signal: controller.signal });
+    const response = await fetch(`${server}/holidays?year=${year}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    if (sequence !== liveRequest) return;
-    status.classList.remove('is-waking'); status.classList.add('is-online'); status.innerHTML = '<i></i> API online';
-    const year = new Date().getFullYear();
-    const holidayResponse = await fetch(`${server}/holidays?year=${year}`, { signal: controller.signal });
-    if (!holidayResponse.ok) throw new Error(`HTTP ${holidayResponse.status}`);
-    const result = await holidayResponse.json();
+    const result = await response.json();
     const holidays = Array.isArray(result) ? result : result.holidays || result.data || [];
     const today = new Date(); today.setHours(0,0,0,0);
     const next = holidays.filter(item => new Date(`${item.date.slice(0,10)}T00:00:00`) >= today).sort((a,b)=>a.date.localeCompare(b.date))[0];
-    if (!next || sequence !== liveRequest) return;
-    const date = new Date(`${next.date.slice(0,10)}T00:00:00`);
-    document.getElementById('hero-month').textContent = date.toLocaleDateString('en-US', { month:'long', year:'numeric' });
-    document.getElementById('hero-day').textContent = date.getDate();
-    document.getElementById('hero-weekday').textContent = date.toLocaleDateString('en-US', { weekday:'long' });
-    document.getElementById('hero-name').textContent = next.name;
-    document.getElementById('hero-type').textContent = next.type === 'CUTI_BERSAMA' ? 'Cuti bersama' : 'Libur nasional';
-    document.getElementById('hero-type').className = next.type === 'CUTI_BERSAMA' ? 'leave' : 'public';
-    const days = Math.round((date-today)/86400000);
-    document.getElementById('hero-countdown').textContent = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
+    if (sequence !== liveRequest) return;
+    if (next) {
+      const date = new Date(`${next.date.slice(0,10)}T00:00:00`);
+      document.getElementById('hero-month').textContent = date.toLocaleDateString('en-US', { month:'long', year:'numeric' });
+      document.getElementById('hero-day').textContent = date.getDate();
+      document.getElementById('hero-weekday').textContent = date.toLocaleDateString('en-US', { weekday:'long' });
+      document.getElementById('hero-name').textContent = next.name;
+      document.getElementById('hero-type').textContent = next.type === 'CUTI_BERSAMA' ? 'Cuti bersama' : 'Libur nasional';
+      document.getElementById('hero-type').className = next.type === 'CUTI_BERSAMA' ? 'leave' : 'public';
+      const days = Math.round((date-today)/86400000);
+      document.getElementById('hero-countdown').textContent = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
+    } else {
+      document.getElementById('hero-month').textContent = `${year} holidays`;
+      document.getElementById('hero-day').textContent = '—';
+      document.getElementById('hero-weekday').textContent = 'No upcoming dates';
+      document.getElementById('hero-name').textContent = 'Holiday data not published';
+      document.getElementById('hero-type').textContent = 'Live data';
+      document.getElementById('hero-countdown').textContent = '';
+    }
   } catch {
-    if (sequence === liveRequest) { status.classList.remove('is-waking'); status.classList.add('is-offline'); status.innerHTML = '<i></i> API unreachable'; document.getElementById('hero-month').textContent = 'Live API unavailable'; document.getElementById('hero-weekday').textContent = 'Holiday data could not load'; document.getElementById('hero-name').textContent = 'Try again shortly'; document.getElementById('hero-countdown').textContent = ''; }
+    if (sequence === liveRequest) {
+      document.getElementById('hero-month').textContent = 'Live data unavailable';
+      document.getElementById('hero-day').textContent = '—';
+      document.getElementById('hero-weekday').textContent = 'Could not load holidays';
+      document.getElementById('hero-name').textContent = 'Try again shortly';
+      document.getElementById('hero-countdown').textContent = '';
+    }
+  } finally { clearTimeout(timer); }
+  try {
+    const health = await fetch(`${server}/health`, { signal: controller.signal });
+    if (sequence === liveRequest) {
+      status.classList.remove('is-waking');
+      status.classList.add(health.ok ? 'is-online' : 'is-offline');
+      status.innerHTML = `<i></i> ${health.ok ? 'API online' : 'API unreachable'}`;
+    }
+  } catch {
+    if (sequence === liveRequest) {
+      status.classList.remove('is-waking'); status.classList.add('is-offline');
+      status.innerHTML = '<i></i> API unreachable';
+    }
   } finally { clearTimeout(timer); }
 }
 const input = document.getElementById('server-url');
