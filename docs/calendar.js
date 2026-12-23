@@ -5,6 +5,15 @@ export function monthGrid(year, month) {
   return Array.from({ length: weeks * 7 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
 }
 export function localDate(value) { const [y, m, d] = value.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); }
+export const SLOW_MS = 3000;
+export const CAL_TIMEOUT_MS = 75000;
+export function failureLabel(errorStatus) { return errorStatus ? `API error · HTTP ${errorStatus}` : 'API unreachable'; }
+export function loadingLabel(elapsedMs) { return elapsedMs >= SLOW_MS ? 'Waking up… up to 1 min' : 'Loading holidays…'; }
+export function progressWidth(elapsedMs) { return Math.min(95, Math.max(0, elapsedMs / 60000 * 100)); }
+export function failureMessage(errorStatus, timedOut) {
+  if (errorStatus) return `The server answered with HTTP ${errorStatus}`;
+  return timedOut ? `The API didn’t answer within ${CAL_TIMEOUT_MS / 1000} s` : 'Could not reach the API';
+}
 
 const root = typeof document === 'undefined' ? null : document.querySelector('#calendar');
 if (root) {
@@ -89,6 +98,20 @@ if (root) {
     return len === 3 && weekend ? `${len}-day weekend: ${start} to ${end}` : `Part of a ${len}-day break: ${start} to ${end}`;
   }
 
+  function syncLoadingUI() {
+    if (status !== 'loading') return;
+    const elapsed = Math.max(0, performance.now() - loadStart);
+    const pill = root.querySelector('[data-pill]');
+    if (pill) {
+      const label = loadingLabel(elapsed);
+      if (pill.textContent !== label) pill.textContent = label;
+    }
+    const secsEl = root.querySelector('[data-secs]');
+    if (secsEl) secsEl.textContent = `${Math.floor(elapsed / 1000)} s`;
+    const progress = root.querySelector('[data-progress]');
+    if (progress) progress.style.width = `${progressWidth(elapsed).toFixed(1)}%`;
+  }
+
   function render() {
     const year = cursor.getFullYear(), month = cursor.getMonth();
     const now = performance.now();
@@ -138,7 +161,7 @@ if (root) {
           <button type="button" data-type="CUTI_BERSAMA" aria-pressed="${type === 'CUTI_BERSAMA'}">Cuti bersama</button>
         </div>
       </div>
-      ${isLoading || status === 'error' ? `<div class="cal-statusrow"><span class="cal-pill ${status === 'error' ? 'is-error' : 'is-loading'}" role="status"><i></i><span data-pill></span></span>${isLoading ? '<span class="cal-secs" data-secs></span>' : ''}</div>` : ''}
+      ${isLoading || status === 'error' ? `<div class="cal-statusrow"><span class="cal-pill ${status === 'error' ? 'is-error' : 'is-loading'}" role="status"><i></i><span data-pill></span></span>${isLoading ? '<span class="cal-progress" aria-hidden="true"><i data-progress></i></span><span class="cal-secs" data-secs></span>' : ''}</div>` : ''}
       ${status === 'error' ? `<div class="cal-message" role="alert">${icon('alert', 36)}<h3>Couldn’t load holidays</h3><p><span data-error></span> Try again, or check the server URL if you changed it.</p><div class="cal-msg-actions"><button type="button" class="cal-btn-dark" data-retry>${icon('refresh', 16)}<span>Retry</span></button><a class="cal-btn-light" href="#swagger">Change server</a></div></div>` : ''}
       ${!isLoading && status === 'ready' && rows.length === 0 ? `<div class="cal-message">${icon('calendar', 36)}<h3 data-empty-title></h3><p>The data hasn’t been published to this API. The calendar below still works.</p>${year !== 2026 ? '<button type="button" class="cal-btn-dark" data-year-back>Back to 2026</button>' : ''}</div>` : ''}
       <div class="cal-main">
@@ -169,9 +192,8 @@ if (root) {
     </section>`;
 
     const pill = root.querySelector('[data-pill]');
-    if (pill) pill.textContent = status === 'error' ? 'API unreachable' : 'Waking up…';
-    const secsEl = root.querySelector('[data-secs]');
-    if (secsEl) secsEl.textContent = `${Math.max(0, Math.floor((performance.now() - loadStart) / 1000))} s`;
+    if (pill && status === 'error') pill.textContent = failureLabel(errorStatus);
+    syncLoadingUI();
     const errEl = root.querySelector('[data-error]');
     if (errEl) errEl.textContent = error ? `${error}.` : 'The server didn’t answer.';
     const emptyTitle = root.querySelector('[data-empty-title]');
@@ -181,7 +203,7 @@ if (root) {
     if (skeleton) {
       grid.classList.add('is-skeleton');
       for (let i = 0; i < 35; i++) grid.append(el('span', 'cal-skel'));
-      const note = el('p', 'cal-skel-note', 'The free server sleeps when idle. The first request can take about a minute.');
+      const note = el('p', 'cal-skel-note', 'The free server sleeps when idle. Waking it up can take up to about a minute.');
       grid.after(note);
     } else {
       const todayKey = dateKey(new Date());
@@ -457,27 +479,37 @@ if (root) {
     const current = ++requestId;
     status = 'loading'; error = ''; errorStatus = 0; loadStart = performance.now();
     clearInterval(secTimer);
-    secTimer = setInterval(() => {
-      const s = root.querySelector('[data-secs]');
-      if (s) s.textContent = `${Math.floor((performance.now() - loadStart) / 1000)} s`;
-    }, 500);
+    secTimer = setInterval(syncLoadingUI, 500);
     render();
     const loadYear = clampCursor(cursor).getFullYear();
     const reqUrl = new URL('/holidays', apiBase());
     reqUrl.searchParams.set('year', loadYear);
     if (type) reqUrl.searchParams.set('type', type);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), CAL_TIMEOUT_MS);
     try {
-      const res = await fetch(reqUrl);
-      if (!res.ok) { errorStatus = res.status; throw new Error(`Request failed (${res.status})`); }
-      const data = await res.json();
+      const res = await fetch(reqUrl, { signal: controller.signal });
       if (current !== requestId) return;
-      ms = Math.max(1, Math.round(performance.now() - loadStart));
-      rows = Array.isArray(data) ? data : (data.holidays || data.data || []);
-      status = 'ready';
-      stamp = true;
+      if (!res.ok) {
+        errorStatus = res.status;
+        error = failureMessage(res.status, false);
+        rows = []; status = 'error';
+      } else {
+        const data = await res.json();
+        if (current !== requestId) return;
+        ms = Math.max(1, Math.round(performance.now() - loadStart));
+        rows = Array.isArray(data) ? data : (data.holidays || data.data || []);
+        status = 'ready';
+        stamp = true;
+      }
     } catch (err) {
       if (current !== requestId) return;
-      rows = []; status = 'error'; error = err.message || 'Could not load holidays.';
+      rows = []; status = 'error'; errorStatus = 0;
+      if (err?.name === 'AbortError') error = failureMessage(0, true);
+      else if (err instanceof SyntaxError) error = 'The server returned an unreadable response';
+      else error = failureMessage(0, false);
+    } finally {
+      clearTimeout(timeout);
     }
     clearInterval(secTimer);
     render();

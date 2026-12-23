@@ -23,3 +23,7 @@ body{background:#fff;color:var(--text)}.site-header{background:#fff;color:var(--
 @media(max-width:640px){.hero-copy h1{max-width:286px}.hero-inner{padding-bottom:44px}}
 .hero-card-foot{color:#b9bdc6}
 .hero-card-foot{padding-top:38px}
+.api-status{white-space:nowrap;font-variant-numeric:tabular-nums}
+.api-status-secs,.api-status-limit{font-variant-numeric:tabular-nums}
+.api-status-limit{color:#545963}
+.api-status-retry{margin-left:6px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
