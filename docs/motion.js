@@ -33,6 +33,14 @@ document.querySelectorAll('[data-copy]').forEach(button => button.addEventListen
 }));
 
 const base = 'https://indonesia-holiday-api.onrender.com';
+const SLOW_MS = 3000;
+const HOLIDAYS_TIMEOUT_MS = 75000;
+const HEALTH_TIMEOUT_MS = 20000;
+let liveTimer = null;
+const apiStatus = document.getElementById('api-status');
+apiStatus.addEventListener('click', event => {
+  if (event.target.closest('[data-status-retry]')) updateLive(document.documentElement.dataset.apiBase || base);
+});
 let liveRequest = 0;
 let liveHolidays = [];
 let holidayIndex = 0;
@@ -57,16 +65,46 @@ function advanceHoliday() {
 }
 async function updateLive(server) {
   const sequence = ++liveRequest;
-  const status = document.getElementById('api-status');
+  const status = apiStatus;
+  const started = performance.now();
+  let slow = false;
+  let holidaysFailed = false;
+  let holidaysStatus = 0;
+  if (liveTimer) clearInterval(liveTimer);
   status.classList.remove('is-online', 'is-waking', 'is-offline');
   status.classList.add('is-waking');
+  status.removeAttribute('title');
   status.innerHTML = '<i></i> Checking API…';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 70000);
+  const ticker = setInterval(() => {
+    if (sequence !== liveRequest) { clearInterval(ticker); return; }
+    const elapsed = performance.now() - started;
+    if (elapsed < SLOW_MS) return;
+    if (!slow) {
+      slow = true;
+      status.innerHTML = '<i></i> Waking up… <span class="api-status-secs" aria-hidden="true">0 s</span> <span class="api-status-limit">· ≤1 min</span>';
+      status.title = 'The free server sleeps when idle. Waking it up may take up to about a minute.';
+    }
+    const secs = status.querySelector('.api-status-secs');
+    if (secs) secs.textContent = `${Math.floor(elapsed / 1000)} s`;
+  }, 250);
+  liveTimer = ticker;
+  const stopTicker = () => { clearInterval(ticker); if (liveTimer === ticker) liveTimer = null; };
+  const settle = (cls, label) => {
+    status.classList.remove('is-waking', 'is-online', 'is-offline');
+    status.classList.add(cls);
+    status.removeAttribute('title');
+    status.innerHTML = `<i></i> ${label}${cls === 'is-online' ? '' : ' <button type="button" class="api-status-retry" data-status-retry>Retry</button>'}`;
+  };
   const year = new Date().getFullYear();
+  const holidaysController = new AbortController();
+  const holidaysTimer = setTimeout(() => holidaysController.abort(), HOLIDAYS_TIMEOUT_MS);
   try {
-    const response = await fetch(`${server}/holidays?year=${year}`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const response = await fetch(`${server}/holidays?year=${year}`, { signal: holidaysController.signal });
+    if (!response.ok) {
+      holidaysFailed = true;
+      holidaysStatus = response.status;
+      throw new Error(`HTTP ${response.status}`);
+    }
     const result = await response.json();
     const holidays = Array.isArray(result) ? result : result.holidays || result.data || [];
     const today = new Date(); today.setHours(0,0,0,0);
@@ -86,26 +124,31 @@ async function updateLive(server) {
     }
   } catch {
     if (sequence === liveRequest) {
+      holidaysFailed = true;
       document.getElementById('hero-month').textContent = 'Live data unavailable';
       document.getElementById('hero-day').textContent = '—';
-      document.getElementById('hero-weekday').textContent = 'Could not load holidays';
+      document.getElementById('hero-weekday').textContent = `Could not load holidays (${holidaysStatus ? `HTTP ${holidaysStatus}` : 'API unreachable'})`;
       document.getElementById('hero-name').textContent = 'Try again shortly';
+      document.getElementById('hero-type').textContent = 'Live data';
       document.getElementById('hero-countdown').textContent = '';
     }
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(holidaysTimer); }
+  const healthController = new AbortController();
+  const healthTimer = setTimeout(() => healthController.abort(), HEALTH_TIMEOUT_MS);
   try {
-    const health = await fetch(`${server}/health`, { signal: controller.signal });
-    if (sequence === liveRequest) {
-      status.classList.remove('is-waking');
-      status.classList.add(health.ok ? 'is-online' : 'is-offline');
-      status.innerHTML = `<i></i> ${health.ok ? 'API online' : 'API unreachable'}`;
-    }
+    const health = await fetch(`${server}/health`, { signal: healthController.signal });
+    if (sequence !== liveRequest) return;
+    stopTicker();
+    if (!health.ok) settle('is-offline', `API error · HTTP ${health.status}`);
+    else if (holidaysStatus) settle('is-offline', `API error · HTTP ${holidaysStatus}`);
+    else if (holidaysFailed) settle('is-offline', 'API unreachable');
+    else settle('is-online', 'API online');
   } catch {
-    if (sequence === liveRequest) {
-      status.classList.remove('is-waking'); status.classList.add('is-offline');
-      status.innerHTML = '<i></i> API unreachable';
-    }
-  } finally { clearTimeout(timer); }
+    if (sequence !== liveRequest) return;
+    stopTicker();
+    if (holidaysStatus) settle('is-offline', `API error · HTTP ${holidaysStatus}`);
+    else settle('is-offline', 'API unreachable');
+  } finally { clearTimeout(healthTimer); }
 }
 const input = document.getElementById('server-url');
 const message = document.getElementById('server-message');
