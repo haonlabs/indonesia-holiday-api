@@ -11,7 +11,7 @@ jobs:
     name: Ping holidays endpoint
     runs-on: ubuntu-latest
     # Retries plus a Render cold start can exceed 2 minutes, and a cancelled run reports nothing.
-    timeout-minutes: 4
+    timeout-minutes: 6
     permissions: {}
 
     env:
@@ -19,8 +19,9 @@ jobs:
 
     steps:
       - name: Ping API endpoint that reads from Supabase
+        # Render's edge can answer 429 to shared runner IPs for longer than a 30s retry window.
         run: |
           CURRENT_YEAR="$(date -u +%Y)"
-          curl --fail --silent --show-error --retry 3 --retry-delay 10 --connect-timeout 10 --max-time 30 --output /dev/null \
+          curl --fail --silent --show-error --retry 5 --retry-delay 30 --connect-timeout 10 --max-time 30 --output /dev/null \
             --write-out "Keepalive HTTP %{http_code}\n" \
             "${API_BASE_URL%/}/holidays?year=${CURRENT_YEAR}"
